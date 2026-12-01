@@ -1,9 +1,9 @@
 # Step-Size Placement in Complex Selective State-Space Models
 
-Code and trained weights for the study of where the input-dependent step size of a complex selective
+Code for the study of where the input-dependent step size of a complex selective
 state-space model (SSM) should act. The testbed is range estimation of one target from a frequency-modulated
 continuous-wave (FMCW) radar record that contains an interference burst. Everything is simulated, and every number,
-table, and figure of the paper can be produced by the scripts here from the saved runs.
+table, and figure of the paper comes from models trained with this code.
 
 Four placements of the step size Δ differ only in the transition exponent of each complex mode:
 
@@ -19,74 +19,33 @@ Mamba-3-inspired (`m3_*`) and SPARC-inspired (`sparc*`) variants are also includ
 
 ## Contents
 
-| Path | Content |
+| File | Content |
 |---|---|
 | `sim.py` | FMCW simulator and the fixed test records |
 | `model.py` | the SSM with all variants (`python model.py` runs a self-test) |
 | `baselines.py` | CNN, 1D ResNet, GRU, Transformer, and MLP baselines |
-| `classic.py` | FFT, least squares (LS), envelope detectors, masked LS |
+| `classic.py` | FFT, least squares (LS), envelope detectors, masked LS (`python classic.py` evaluates them) |
 | `common.py` | loading runs, prediction, statistics, and tables |
-| `train.py` | one training run |
+| `train.py` | one training run, written to `runs/<tag>/<variant>_s<seed>/` |
 | `experiments.py` | every training run of the paper, grouped by experiment |
-| `analysis/` | analyses of the trained runs; each script writes its result file to `results/` |
-| `figures/make_figures.py` | the figures of the paper, written to `figures/` |
-| `runs/` | trained weights, training logs, and test RMSE of all 243 runs (19 MB) |
 
 ## Requirements
 
 Python 3.10 or later with NumPy, PyTorch, and Matplotlib (`pip install -r requirements.txt`). The results were
-produced with Python 3.13, NumPy 2.5, PyTorch 2.14 with CUDA 12.6, and Matplotlib 3.11 on one GTX 1050 Ti. A GPU is
-optional for the analyses and recommended for training. The test records are generated on first use into `data/`
-(about 50 MB per test SNR).
+produced with Python 3.13, NumPy 2.5, PyTorch 2.14 with CUDA 12.6 on one GTX 1050 Ti. The test records are generated
+on first use into `data/` (about 50 MB per test SNR).
 
-## Reproducing the results
-
-From the saved runs, without training (the classical estimates come first, because several analyses and figures
-read them):
+## Training
 
 ```
-python classic.py                              # classical estimates at test SNRs 0 to 21 dB -> runs/classic
-python -m analysis.readout_exclusion           # needed by analysis.stats
-python -m analysis.stats                       # every ratio with its interval -> results/stats.txt
-python -m analysis.tables                      # table rows -> results/tables.txt
-python -m analysis.gate_direction              # and the other scripts in analysis/
-python -m analysis.sweep --workers 6           # RMSE against SNR and SIR (about 30 minutes)
-python -m figures.make_figures                 # figures -> figures/*.pdf
-```
-
-Training all runs again (several days on one GTX 1050 Ti):
-
-```
+python train.py --variant decoupled --seed 20261112
 python experiments.py --list
 python experiments.py placements oracle --workers 2
 python experiments.py all
 ```
 
-Finished runs are skipped, so an interrupted queue can be restarted. A single run is, for example,
-`python train.py --variant decoupled --seed 20261112`.
-
-## Analyses
-
-| Script | Result | Content |
-|---|---|---|
-| `stats` | `stats.txt` | RMSE ratios between models with intervals (placements, oracle gate, readouts, Euler injection, input matrix, look-ahead, baselines, mixed-SNR training, Mamba-3-inspired variants) |
-| `tables` | `tables.txt` | rows of the tables |
-| `gate_direction` | `gate_direction.json`, `.txt` | training loss when the in-burst step size is scaled, on checkpoints saved during training |
-| `gate_detection` | `gate_detection.txt` | ROC AUC of the learned step size as a burst detector |
-| `step_size` | `step_size.txt` | learned step sizes inside and outside the burst; gate of the input-dependent input matrix |
-| `gate_timing` | `gate_onset.json`, `gate_timing.json`, `.txt` | when the learned gate closes; cost of moving the closing edge of the oracle gate |
-| `rule_exchange` | `rule_exchange.json`, `.txt` | transition rule inside the oracle gate exchanged on frozen weights |
-| `readout_exclusion` | `readout_exclusion.json`, `.md` | readout with the gated samples left out |
-| `restore_decay` | `restore_decay.txt` | decay inside the burst restored to its outside rate on frozen weights |
-| `learned_memory` | `learned_memory.txt` | median learned memory 1/α_k |
-| `detector_swap` | `detector_swap.txt` | oracle-gate weights fed other gates |
-| `bounds` | `bounds.txt` | full-record and gapped Cramér–Rao bounds |
-| `fft_blanking` | `fft_blanking.txt` | why the blanked FFT fails in some conditions |
-| `sweep` | `sweep.json`, `.txt` | RMSE against SNR and SIR on new records |
-| `fresh_records` | `fresh_records.txt` | main comparisons repeated on new test records |
-| `paired_eval` | `paired_eval.txt` | the same records with and without the interferer |
-| `mamba3` | `mamba3.txt` | step size, angle, and decay of the Mamba-3-inspired variants |
-| `sparc` | `sparc.txt` | RMSE ratios and controls of the SPARC-inspired variants |
+Each run writes its weights (`ckpt.pt`), training log (`log.csv`), and test RMSE (`summary.json`). Finished runs are
+skipped, so an interrupted queue can be restarted. Training all runs takes several days on one GTX 1050 Ti.
 
 ## Setup details
 
@@ -128,12 +87,12 @@ softplus(b) / ln 2 = 0.01. The model uses Δ_n = softplus(wᵀ f_n + b) / (0.01 
 forward computation as the step size 0.01 Δ_n with A_k / 0.01 and B_k / 0.01, so the initial transition and input gain
 are unchanged. All other parameters keep the initial values and the scale of the default run.
 
-Statistics (`analysis/stats.py`): for two models trained with the same seed, the RMSE ratio in each test condition and
+Statistics: for two models trained with the same seed, the RMSE ratio in each test condition and
 its geometric mean over the conditions. Results give the range of this per-seed ratio, its geometric mean over seeds
 with a nominal 95 % t interval (t = 4.303 for three seeds and 2.776 for five), and the number of seed-condition pairs in
 which the first model had the lower RMSE.
 
-Classical reference (`classic.py`, `analysis/bounds.py`):
+Classical reference (`classic.py`):
 
 - Masked LS fits one tone to the samples kept by an envelope detector. Default detector: moving RMS over 51 samples,
   threshold twice the 25th percentile of the record, guard of 16 samples. Tuned detector: 17 samples, 10th percentile,

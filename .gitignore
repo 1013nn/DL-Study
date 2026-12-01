@@ -3,7 +3,7 @@ __pycache__/
 data/
 logs/
 results/
-runs/classic/
-figures/*.pdf
-figures/*.png
+runs/
+analysis/
+figures/
 *.tmp.npz
