@@ -1,15 +1,3 @@
-"""Neural baselines trained with the same pipeline as the SSM.
-
-Each model maps the RMS-normalized record to a feature vector and uses the same head as the SSM (layer norm, two
-hidden layers of 64 units), except mlp256, whose last linear layer is its head.
-
-    cnn      two convolutions (kernels 15 and 5), mean and max over time
-    gru      GRU with 32 units, mean over time and last state
-    tfm      one pre-norm Transformer layer on 32 patches of 16 samples
-    resnet   stem convolution and three residual blocks, mean and max over time
-    mlp      512 -> 24 -> 32
-    mlp256   512 -> 256 -> 64 -> 1
-"""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -23,7 +11,6 @@ def head(n_feat, hidden=64):
 
 
 class Baseline(nn.Module):
-    """Shared interface with SSMRanger; the step size is reported as one."""
 
     def ssm_params(self):
         return []
@@ -87,7 +74,6 @@ class TfmRanger(Baseline):
 
 
 class ResBlock(nn.Module):
-    """conv-BN-ReLU-conv-BN plus the identity, or a 1x1 conv-BN when the shape changes, then ReLU."""
 
     def __init__(self, cin, cout, k, stride):
         super().__init__()

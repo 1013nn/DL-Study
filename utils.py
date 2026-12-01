@@ -1,4 +1,3 @@
-"""Shared helpers: seeds, range normalization, loading and running trained models, statistics, and tables."""
 import json
 import math
 import os
@@ -6,10 +5,10 @@ import os
 import numpy as np
 import torch
 
-from baselines import BASELINES
-from baselines import make_baseline
-from classic import dilate
-from model import SSMRanger
+from classical.estimators import dilate
+from models.baselines import BASELINES
+from models.baselines import make_baseline
+from models.ssm import SSMRanger
 
 RUNS = "runs"
 DATA = "data"
@@ -48,7 +47,6 @@ def load_args(path):
 
 
 def build_model(args):
-    """Untrained model with the settings of a run (args as saved by train.py)."""
     if args["variant"] in BASELINES:
         return make_baseline(args["variant"])
     return SSMRanger(args["variant"], select_b=args.get("select_b", False), chunk=args.get("chunk", 32),
@@ -69,7 +67,6 @@ def load_run(tag, variant, seed, dev):
 
 
 def oracle_kwargs(args, burst):
-    """Forward arguments that reproduce the oracle gate a run was trained with (empty for learned gates)."""
     eps = args.get("oracle_gate") or None
     if not eps:
         return {}
@@ -79,7 +76,6 @@ def oracle_kwargs(args, burst):
 
 @torch.no_grad()
 def predict(model, x, dev, batch=250, gate=None, decay_fill=None, **kwargs):
-    """Range estimates (m) and step sizes of a model on records x; gate and decay_fill are boolean masks."""
     model.eval()
     preds = []
     dts = []
@@ -98,8 +94,7 @@ def predict(model, x, dev, batch=250, gate=None, decay_fill=None, **kwargs):
 
 
 def run_rmse(tag, variant, seeds, snr="12", conds=None):
-    """Test RMSE [seed, condition] from runs/<tag>/<variant>_s<seed>/summary.json."""
-    from sim import COND_NAMES
+    from simulation.fmcw_simulator import COND_NAMES
     names = conds or COND_NAMES
     out = []
     for s in seeds:
@@ -115,7 +110,6 @@ def summary(tag, variant, seed):
 
 
 def interval(log_ratios):
-    """Geometric mean over seeds of the per-seed ratios and its nominal 95 % t interval."""
     lg = np.asarray(log_ratios, float)
     m = lg.mean()
     h = T_975[len(lg) - 1] * lg.std(ddof=1) / math.sqrt(len(lg))
@@ -123,7 +117,6 @@ def interval(log_ratios):
 
 
 def ratio_text(log_ratios, d=2):
-    """'a-b per seed; geo g [lo, hi] (n=n)' from per-seed log ratios."""
     lg = np.asarray(log_ratios, float)
     span = f"{np.exp(lg.min()):.{d}f}-{np.exp(lg.max()):.{d}f}"
     if len(lg) < 2:
@@ -133,7 +126,6 @@ def ratio_text(log_ratios, d=2):
 
 
 def seed_log_ratio(a, b):
-    """Per-seed mean over conditions of log(a / b) for arrays [seed, condition]."""
     return np.log(a / b).mean(1)
 
 

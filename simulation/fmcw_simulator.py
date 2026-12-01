@@ -1,9 +1,3 @@
-"""FMCW beat-signal simulator.
-
-One static target and an optional crossing-chirp interferer are simulated at 1.024 MHz, filtered by a 129-tap
-low-pass filter, and decimated to 512 real samples at 512 kHz. The SNR is the per-sample SNR after the filter,
-and the SIR is the power ratio over the whole filtered record.
-"""
 import os
 from dataclasses import dataclass
 
@@ -68,7 +62,6 @@ INTERFERED = COND_NAMES[1:]
 
 
 def lpf_taps(cfg=CFG):
-    """Hamming-windowed sinc low-pass filter with unit DC gain."""
     n = np.arange(cfg.ntaps) - (cfg.ntaps - 1) / 2
     wc = 2 * cfg.f_cut / cfg.fs_sim
     h = wc * np.sinc(wc * n) * np.hamming(cfg.ntaps)
@@ -79,7 +72,6 @@ LPF = lpf_taps()
 
 
 def lpf_decimate(x, cfg=CFG, h=LPF):
-    """Zero-phase FIR filtering along the last axis, then decimation."""
     n = x.shape[-1]
     length = n + len(h) - 1
     nfft = 1 << (length - 1).bit_length()
@@ -89,19 +81,12 @@ def lpf_decimate(x, cfg=CFG, h=LPF):
 
 
 def interference_taper(f_inst):
-    """One up to 300 kHz, a squared cosine down to zero at 450 kHz (stands in for the analog anti-alias filter)."""
     ramp = np.cos(0.5 * np.pi * (f_inst - TAPER_START) / (TAPER_STOP - TAPER_START)) ** 2
     return np.where(f_inst <= TAPER_START, 1.0, np.where(f_inst >= TAPER_STOP, 0.0, ramp))
 
 
 def generate(rng, n, snr_db, sir_db=None, duty=None, p_interf=1.0,
              sir_range=(-20.0, 0.0), duty_range=(0.1, 0.5), cfg=CFG):
-    """Generate n records.
-
-    snr_db may be one value or one value per record. sir_db and duty are fixed values, or None to draw them from
-    the ranges. Returns x (with interference), x_clean (same target and noise without interference), R, the nominal
-    burst mask, has_interf, sir, and duty.
-    """
     t = np.arange(cfg.n_sim) / cfg.fs_sim
     R = rng.uniform(cfg.r_min, cfg.r_max, n)
     fb = cfg.range_to_freq(R)
@@ -162,7 +147,6 @@ def testset_path(data_dir, snr_db, n):
 
 
 def load_or_make_testset(data_dir, snr_db, n=2000):
-    """Fixed test records shared by every model and every classical estimator."""
     os.makedirs(data_dir, exist_ok=True)
     path = testset_path(data_dir, snr_db, n)
     if os.path.exists(path):

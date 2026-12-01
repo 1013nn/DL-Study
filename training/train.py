@@ -1,11 +1,3 @@
-"""Train one model with one seed and evaluate it on the fixed test records.
-
-    python train.py --variant decoupled --seed 20261112
-    python train.py --variant selective --seed 20261112 --oracle-gate 0.01 --oracle-out 1
-    python train.py --variant selective --seed 1 --smoke
-
-Writes runs/<tag>/<variant>_s<seed>/ckpt.pt, log.csv, and summary.json. The tag is built from the settings.
-"""
 import argparse
 import csv
 import json
@@ -15,15 +7,15 @@ import time
 import numpy as np
 import torch
 
-import sim
-from baselines import BASELINES
-from common import build_model
-from common import dilate
-from common import predict
-from common import rmse
-from common import to_norm
-from model import VARIANTS
-from model import n_params
+import simulation.fmcw_simulator as sim
+from models.baselines import BASELINES
+from models.ssm import VARIANTS
+from models.ssm import n_params
+from utils import build_model
+from utils import dilate
+from utils import predict
+from utils import rmse
+from utils import to_norm
 
 
 def parse_args():
@@ -103,7 +95,6 @@ def default_tag(args):
 
 
 def make_optimizer(model, args):
-    """AdamW without weight decay on the SSM core and with its own learning rate for the step-size network."""
     ssm_ids = {id(p) for p in model.ssm_params()}
     dt_ids = {id(p) for p in model.dt_params()}
     groups = [
@@ -117,7 +108,6 @@ def make_optimizer(model, args):
 
 
 def snr_draw(args, rng, n):
-    """Per-record SNRs: equal shares of --snr-mix in random order, or the single training SNR."""
     if not args.snr_mix:
         return args.snr
     s = np.resize(np.asarray(args.snr_mix, dtype=np.float64), n)
@@ -126,7 +116,6 @@ def snr_draw(args, rng, n):
 
 
 def gate_settings(args, burst):
-    """Forward arguments of the oracle gate for records with this burst mask (empty when the gate is off)."""
     if not args.oracle_gate:
         return {}
     out = {"gate": dilate(burst, args.oracle_guard), "gate_eps": args.oracle_gate}
@@ -136,7 +125,6 @@ def gate_settings(args, burst):
 
 
 def copy_state(model, cpu=False):
-    """Detached copy of the model parameters (on the CPU, or cloned on their device)."""
     state = model.state_dict()
     if cpu:
         return {k: state[k].detach().cpu() for k in state}
@@ -144,7 +132,6 @@ def copy_state(model, cpu=False):
 
 
 def train(model, args, dev, run_path):
-    """Train with early stopping on the validation RMSE; returns the best state and the training record."""
     p_interf = args.p_interf
     if args.train_clean:
         p_interf = 0.0
@@ -219,7 +206,6 @@ def train(model, args, dev, run_path):
 
 
 def evaluate(model, args, dev):
-    """Test RMSE per SNR and condition, with the learned step size and with the step size fixed at one."""
     rmse_learned = {}
     rmse_dt1 = {}
     fixed_dt = args.variant not in BASELINES and args.variant != "lti"

@@ -1,17 +1,9 @@
-"""Classical estimators and burst detectors on the fixed test records.
-
-    python classic.py            -> runs/classic/classic_snr{0,3,...,21}_n2000.npz
-
-Estimators: FFT peak (512 points, or 16x zero padding with interpolation), least squares (LS) on the whole record,
-masked LS after the default or the tuned envelope detector, LS with the true burst blanked (oracle mask), LS on the
-same record without interference, and 512-point FFT estimators after blanking with the tuned detector.
-"""
 import argparse
 import os
 
 import numpy as np
 
-import sim
+import simulation.fmcw_simulator as sim
 
 CFG = sim.CFG
 F_LO = 500.0
@@ -27,7 +19,6 @@ def blackman_harris(n):
 
 
 def fft_peak(x, nfft, window, interp):
-    """Frequency of the spectral peak in 0.5 to 120 kHz, optionally with log-parabolic interpolation."""
     spec = np.abs(np.fft.rfft(x * window, nfft, axis=1))
     f = np.arange(spec.shape[1]) * CFG.fs / nfft
     spec[:, (f < F_LO) | (f > F_HI)] = 0
@@ -46,7 +37,6 @@ def fft_peak(x, nfft, window, interp):
 
 
 def ls_cost(x, w, f, t):
-    """Weighted residual of the best real sinusoid at each candidate frequency f [R, G]."""
     ph = 2 * np.pi * f[:, :, None] * t[None, None, :]
     c = np.cos(ph)
     s = np.sin(ph)
@@ -64,7 +54,6 @@ def ls_cost(x, w, f, t):
 
 
 def ls_estimate(x, w, chunk=100, grid=41, rounds=5):
-    """LS frequency: a zero-padded weighted periodogram, then a zoomed grid search of the LS cost."""
     t = np.arange(x.shape[1]) / CFG.fs
     nfft = 8192
     f0 = fft_peak(x * w, nfft, np.ones(x.shape[1]), interp=False)
@@ -88,14 +77,12 @@ def ls_range(x, keep):
 
 
 def moving_average(v, w):
-    """Centred moving mean with zero padding along rows (odd w)."""
     p = w // 2
     c = np.cumsum(np.pad(v.astype(np.float64), ((0, 0), (p + 1, w - 1 - p))), axis=1)
     return (c[:, w:] - c[:, :-w]) / w
 
 
 def dilate(mask, g):
-    """Widen a boolean mask [n, L] by g samples on each side."""
     if g <= 0:
         return mask
     c = np.cumsum(np.pad(mask.astype(np.int32), ((0, 0), (g + 1, g))), axis=1)
@@ -103,14 +90,12 @@ def dilate(mask, g):
 
 
 def envelope_keep(x, window, factor, q, guard):
-    """Keep mask: blank samples whose moving RMS exceeds factor times its q-th percentile, plus a guard."""
     env = np.sqrt(moving_average(x.astype(np.float64) ** 2, window))
     flagged = env > factor * np.percentile(env, q, axis=1, keepdims=True)
     return ~dilate(flagged, guard)
 
 
 def gate_keep(dt, smooth, thr, guard):
-    """Keep mask from a learned step size: blank where its moving mean is below thr times its 95th percentile."""
     s = moving_average(dt, smooth)
     return ~dilate(s < thr * np.percentile(s, 95, axis=1, keepdims=True), guard)
 
@@ -120,7 +105,6 @@ def oracle_keep(burst):
 
 
 def estimates(x, x_clean, burst):
-    """Range estimates (m) of every classical estimator for one condition."""
     n = x.shape[1]
     x = x.astype(np.float64)
     window = blackman_harris(n)

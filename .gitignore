@@ -1,9 +1,0 @@
-__pycache__/
-*.pyc
-data/
-logs/
-results/
-runs/
-analysis/
-figures/
-*.tmp.npz

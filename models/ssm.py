@@ -1,24 +1,3 @@
-"""Single-layer complex diagonal SSM that maps one record to one range estimate.
-
-    h[n] = exp(s_n) h[n-1] + u_n,   A = -alpha + j omega,   kappa(A, dt) = (exp(A dt) - 1) / A
-    dt_n = softplus(w^T SiLU(conv(x))[n] + b) / ln 2
-
-Step-size placements (transition exponent s_n; the ZOH injection kappa(A, dt_n) B x[n] in every placement):
-
-    selective   (-alpha + j omega) dt_n     Mamba-style
-    decay_sel   -alpha dt_n + j omega       decay-only
-    rot_sel     -alpha + j omega dt_n       rotation-only
-    decoupled   -alpha + j omega            step size only at the injection
-    lti         -alpha + j omega            dt fixed at one
-
-Mamba-3-inspired variants use the injection dt_n B [lam_n x[n] + (1 - lam_n) exp(s_n) x[n-1]] with a
-data-dependent angle theta_n = omega + W_theta f_n. The suffix sel couples the decay and the rotation to dt and
-the suffix dec leaves dt only at the injection; A adds a data-dependent decay per mode and S one shared by all modes.
-
-SPARC-inspired variants have no step size. Two controls shared by all modes, c_n and d_n = tanh(W f_n), set the
-retention rho = exp(-alpha e^c), the phase omega + (1 - rho) d, and a gate on the write. The ablations are
-sparc_nc (phase omega + d), sparc_ro (phase fixed), and sparc_st (static transition).
-"""
 import math
 
 import torch
@@ -35,7 +14,6 @@ LN2 = math.log(2.0)
 
 
 def cumsum_scan(s, u, chunk=32):
-    """Linear recurrence h[n] = exp(s[n]) h[n-1] + u[n] with h[-1] = 0, by prefix sums inside chunks."""
     batch = u.shape[0]
     length = u.shape[1]
     modes = u.shape[2]
@@ -60,7 +38,6 @@ def cumsum_scan(s, u, chunk=32):
 
 
 def sequential_scan(s, u):
-    """Reference implementation of the same recurrence, one sample at a time."""
     batch = u.shape[0]
     length = u.shape[1]
     modes = u.shape[2]
@@ -74,20 +51,16 @@ def sequential_scan(s, u):
 
 
 def mean_outside(value, mask):
-    """Per record, replace value inside mask by its mean outside mask."""
     keep = ~mask[..., None]
     ref = (value * keep).sum(1, keepdim=True) / keep.sum(1, keepdim=True).clamp(min=1)
     return torch.where(keep, value, ref.expand_as(value))
 
 
 class SSMRanger(nn.Module):
-    """Range regressor: step-size network, complex SSM, time-averaged or final-state power, MLP head."""
 
     def __init__(self, variant, n_modes=32, conv_ch=16, conv_k=7, hidden=64, alpha0=0.005, f_lo=10e3,
                  f_hi=100e3, fs=512e3, select_b=False, chunk=32, dt_init=1.0, readout="power",
                  dt_lookahead=0, inject="zoh"):
-        """dt_init below one gives the Mamba-style start: softplus(b) / ln 2 = dt_init, and the model uses
-        softplus(.) / (dt_init ln 2), which equals keeping dt_init dt with A / dt_init and B / dt_init."""
         super().__init__()
         assert variant in VARIANTS
         assert inject in ("zoh", "euler")
@@ -146,17 +119,14 @@ class SSMRanger(nn.Module):
             self.w_v = nn.Parameter(torch.randn(n_modes))
 
     def ssm_params(self):
-        """Parameters of the SSM core, trained without weight decay."""
         return [self.log_alpha, self.omega, self.b_re, self.b_im]
 
     def dt_params(self):
-        """Parameters of the step-size network."""
         if self.variant == "lti":
             return []
         return list(self.conv.parameters()) + list(self.to_dt.parameters())
 
     def step_size(self, x, gate, gate_eps, gate_out, dt_mul):
-        """Step size [B, L, 1] and the convolution features [B, L, C] (None for the LTI control)."""
         if self.variant == "lti":
             dt = torch.ones(x.shape[0], x.shape[1], 1, device=x.device, dtype=x.dtype)
             return {"dt": dt, "feat": None}
@@ -172,7 +142,6 @@ class SSMRanger(nn.Module):
         return {"dt": dt, "feat": feat}
 
     def placement_exponent(self, a_mat, alpha, omega, dt, dt_decay):
-        """Transition exponent of the four placements and the LTI control."""
         if self.variant in ("decoupled", "lti"):
             return a_mat[None, None, :]
         if self.variant == "selective":
@@ -184,7 +153,6 @@ class SSMRanger(nn.Module):
         return torch.complex((-alpha).expand_as(im), im)
 
     def m3_update(self, x, feat, alpha, omega, dt, dt_decay, b_mat):
-        """Transition exponent and injection of the Mamba-3-inspired variants."""
         theta = omega + self.to_theta(feat)
         lam = torch.sigmoid(self.to_lam(feat))
         coupled = self.variant in ("m3_sel", "m3_selA", "m3_selS")
@@ -209,7 +177,6 @@ class SSMRanger(nn.Module):
         return {"s": s, "u": u, "diag": diag}
 
     def sparc_update(self, x, feat, a_mat, alpha, omega, b_mat, controls_off, decay_fill):
-        """Transition exponent and injection of the SPARC-inspired variants."""
         cd = torch.tanh(self.to_cd(feat))
         if controls_off:
             cd = torch.zeros_like(cd)
@@ -240,13 +207,6 @@ class SSMRanger(nn.Module):
 
     def forward(self, x, force_dt=None, gate=None, gate_eps=0.01, gate_out=None, dt_mul=None, decay_fill=None,
                 trace=False):
-        """Normalized range estimate [B] from records x [B, L].
-
-        gate marks samples where dt = gate_eps (oracle gate); gate_out sets dt outside the gate as well.
-        force_dt fixes dt everywhere, dt_mul scales it, and decay_fill (a mask) lets the decay inside the mask
-        run at the record's mean rate outside it. With trace=True, self.trace holds dt, the state, and the
-        diagnostics of the variant.
-        """
         x = x / torch.sqrt(torch.mean(x ** 2, dim=1, keepdim=True) + 1e-12)
         alpha = torch.exp(self.log_alpha)
         omega = self.omega

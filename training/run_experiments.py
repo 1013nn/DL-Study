@@ -1,11 +1,3 @@
-"""Every training run of the paper, grouped by experiment, run with several workers on one GPU.
-
-    python experiments.py --list
-    python experiments.py placements oracle --workers 2
-    python experiments.py all
-
-Finished runs are skipped by train.py, so an interrupted queue can be restarted.
-"""
 import argparse
 import os
 import queue
@@ -14,8 +6,8 @@ import sys
 import threading
 import time
 
-from common import SEEDS3
-from common import SEEDS5
+from utils import SEEDS3
+from utils import SEEDS5
 
 PLACEMENTS = ["selective", "decoupled", "decay_sel", "rot_sel"]
 ORACLE = ["--oracle-gate", "0.01", "--oracle-out", "1"]
@@ -35,7 +27,6 @@ def jobs(variants, seeds, extra=None):
 
 
 def experiment_list():
-    """Name of each experiment and the train.py arguments of its runs."""
     trajectory = ["--tag", "snr12_traj", "--epochs", "30", "--patience", "1000", "--no-eval", "--save-epochs"]
     return {
         "placements": jobs(PLACEMENTS, SEEDS5),
@@ -82,7 +73,7 @@ def run_queue(job_args, workers):
                 return
             name = "_".join(a.lstrip("-") for a in args[:4])
             with open(os.path.join("logs", f"{name}_{time.time_ns()}.log"), "w") as log:
-                code = subprocess.call([sys.executable, "-u", "train.py"] + args, stdout=log,
+                code = subprocess.call([sys.executable, "-u", "-m", "training.train"] + args, stdout=log,
                                        stderr=subprocess.STDOUT)
             with lock:
                 done[0] += 1
@@ -103,7 +94,7 @@ def main():
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
-    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     table = experiment_list()
     if args.list or not args.names:
         for name in table:
