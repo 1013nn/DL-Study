@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+data/
+logs/
+results/
+runs/classic/
+figures/*.pdf
+figures/*.png
+*.tmp.npz
